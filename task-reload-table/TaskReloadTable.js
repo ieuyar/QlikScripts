@@ -27,6 +27,7 @@ define([
             couldNotStart: 'Could not start',
             timedOut: 'Monitoring timed out',
             lastRun: 'Last run: ',
+            refresh: 'Refresh task status from QMC',
             invalidColumn: 'Task ID column not found: ',
             search: 'Search',
             clearSelection: 'Clear selection',
@@ -49,6 +50,7 @@ define([
             couldNotStart: 'Başlatılamadı',
             timedOut: 'İzleme süresi doldu',
             lastRun: 'Son çalışma: ',
+            refresh: 'Task durumlarını QMC\'den yenile',
             invalidColumn: 'Task ID kolonu bulunamadı: ',
             search: 'Ara',
             clearSelection: 'Seçimi temizle',
@@ -205,7 +207,7 @@ define([
         return p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
     }
 
-    function liveTick() {
+    function liveTick(force) {
         var $wraps = $('.trt-wrap[data-live="1"]');
         if (!$wraps.length) {
             clearInterval(liveTimer);
@@ -231,15 +233,22 @@ define([
         }
         var key = list.join(',');
         // Poll at once when new tasks appear (new selection), otherwise on the interval
-        if (key === liveLastIds && Date.now() - liveLastPoll < Math.max(interval, LIVE_MIN_SECONDS) * 1000) {
+        if (force !== true && key === liveLastIds && Date.now() - liveLastPoll < Math.max(interval, LIVE_MIN_SECONDS) * 1000) {
             return;
         }
         liveLastIds = key;
         liveLastPoll = Date.now();
         liveBusy = true;
+        $('.trt-refresh .trt-icon').addClass('trt-spin');
         var t = texts(lang);
+        var stopSpin = function () {
+            setTimeout(function () {
+                $('.trt-refresh .trt-icon').removeClass('trt-spin');
+            }, 400);
+        };
         qrs.getTaskStatuses(list).then(function (result) {
             liveBusy = false;
+            stopSpin();
             list.forEach(function (taskId) {
                 var r = result[taskId];
                 if (!r) {
@@ -268,6 +277,7 @@ define([
             });
         }, function () {
             liveBusy = false; // try again on the next interval
+            stopSpin();
         });
     }
 
@@ -877,7 +887,10 @@ define([
 
         var $table = $('<table class="trt-table"></table>');
         var $headerRow = $('<tr></tr>');
-        var $buttonTh = $('<th class="trt-btn-col"></th>').text(p.buttonHeader || '');
+        var $buttonTh = $('<th class="trt-btn-col"></th>').append($('<span class="trt-btn-head"></span>').text(p.buttonHeader || ''));
+        if (hasButton && p.liveStatus !== false && p.refreshButton !== false && !ctx.editMode) {
+            $buttonTh.append($('<button type="button" class="trt-refresh"><span class="trt-icon lui-icon lui-icon--reload"></span></button>').attr('title', t.refresh));
+        }
 
         if (hasButton && buttonLeft) {
             $headerRow.append($buttonTh);
@@ -1040,6 +1053,12 @@ define([
             var dim = parseInt($(this).attr('data-dim'), 10);
             var elem = parseInt($(this).attr('data-elem'), 10);
             backendApi.selectValues(dim, [elem], true);
+        });
+
+        // Refresh button in the header: read the task statuses from QMC now
+        $wrap.on('click', '.trt-refresh', function (e) {
+            e.stopPropagation();
+            liveTick(true);
         });
 
         // Button click: confirm, then start
@@ -1216,6 +1235,7 @@ define([
                 monitor: true,
                 liveStatus: true,
                 liveInterval: 15,
+                refreshButton: true,
                 selectOnClick: true,
                 language: 'en',
                 headerStyle: 'theme',

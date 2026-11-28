@@ -348,6 +348,15 @@ define([], function () {
                         label: "Show runs started in QMC or by a schedule (disables the button while running)",
                         defaultValue: true
                     },
+                    refreshButton: {
+                        type: "boolean",
+                        ref: "props.refreshButton",
+                        label: "Refresh button in the button column header",
+                        defaultValue: true,
+                        show: function (data) {
+                            return !data.props || data.props.liveStatus !== false;
+                        }
+                    },
                     liveInterval: {
                         type: "number",
                         ref: "props.liveInterval",
@@ -393,7 +402,7 @@ define([], function () {
                 type: "items",
                 items: {
                     name: {
-                        label: "Task Reload Table v1.7.0",
+                        label: "Task Reload Table v1.8.0",
                         component: "text"
                     },
                     copyright: {
