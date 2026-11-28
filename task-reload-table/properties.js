@@ -393,7 +393,7 @@ define([], function () {
                 type: "items",
                 items: {
                     name: {
-                        label: "Task Reload Table v1.4.1",
+                        label: "Task Reload Table v1.7.0",
                         component: "text"
                     },
                     copyright: {
