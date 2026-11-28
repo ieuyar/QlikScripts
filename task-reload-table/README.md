@@ -79,7 +79,8 @@ The text style expression returns `<B>` (bold), `<I>` (italic) or `<U>` (underli
 combinable, e.g. `='<B>'` or `=If([Status] = 'Failed', '<B><I>')`.
 
 **Sorting:** click a column header (ascending → descending → original). Empty
-values always stay at the bottom. The default order comes from the *Sorting*
+values always stay at the bottom. The chosen sort is remembered per user in the
+browser, so it survives page refreshes and reloads. The default order comes from the *Sorting*
 section.
 
 **Column width:** drag the right edge of a column header, as in the native table.

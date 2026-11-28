@@ -80,7 +80,43 @@ define([
 
     // State that survives repaints
     var taskState = {};   // taskId -> { stage, text }
-    var sortState = {};   // objectId -> { column, ascending }
+    var sortState = {};   // objectId -> { column, ascending, title }
+
+    // Header sort is remembered per user in this browser (survives page refresh and reloads).
+    // Stored by column title, so adding or moving columns does not sort the wrong column.
+    var SORT_KEY = 'trt-sort-';
+
+    function loadSort(objectId, columns) {
+        if (sortState[objectId]) {
+            return sortState[objectId];
+        }
+        try {
+            var saved = JSON.parse(window.localStorage.getItem(SORT_KEY + objectId) || 'null');
+            if (saved && saved.title !== undefined) {
+                for (var i = 0; i < columns.length; i++) {
+                    if (columns[i].title === saved.title) {
+                        sortState[objectId] = { column: columns[i].pos, ascending: !!saved.ascending, title: saved.title };
+                        return sortState[objectId];
+                    }
+                }
+            }
+        } catch (e) {
+            // storage not available: sort only for this session
+        }
+        return null;
+    }
+
+    function saveSort(objectId, state) {
+        try {
+            if (state) {
+                window.localStorage.setItem(SORT_KEY + objectId, JSON.stringify({ title: state.title, ascending: state.ascending }));
+            } else {
+                window.localStorage.removeItem(SORT_KEY + objectId);
+            }
+        } catch (e) {
+            // storage not available: sort only for this session
+        }
+    }
     var searchState = {}; // objectId -> { dim, text } (open search box)
     var listModels = {};  // objectId -> { field, model, values }
     var themeCache = {};  // appId -> styles read from the app theme
@@ -862,7 +898,11 @@ define([
         });
 
         // Client-side sorting (header click)
-        var sort = sortState[objectId];
+        var sort = loadSort(objectId, columns);
+        if (sort && sort.title !== undefined && (!columns[sort.column] || columns[sort.column].title !== sort.title)) {
+            delete sortState[objectId]; // column was removed or renamed
+            sort = loadSort(objectId, columns);
+        }
         var sorted = rows;
         if (sort && sort.column < columns.length) {
             sorted = rows.slice().sort(function (a, b) {
@@ -1038,13 +1078,15 @@ define([
             }
             var column = parseInt($(this).attr('data-pos'), 10);
             var current = sortState[objectId];
+            var title = columns[column] ? columns[column].title : undefined;
             if (!current || current.column !== column) {
-                sortState[objectId] = { column: column, ascending: true };
+                sortState[objectId] = { column: column, ascending: true, title: title };
             } else if (current.ascending) {
-                sortState[objectId] = { column: column, ascending: false };
+                sortState[objectId] = { column: column, ascending: false, title: title };
             } else {
                 delete sortState[objectId];
             }
+            saveSort(objectId, sortState[objectId]);
             render($element, layout, rows, ctx, theme);
         });
 
