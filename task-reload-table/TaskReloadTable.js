@@ -27,6 +27,7 @@ define([
             couldNotStart: 'Could not start',
             timedOut: 'Monitoring timed out',
             lastRun: 'Last run: ',
+            refresh: 'Refresh task status from QMC',
             invalidColumn: 'Task ID column not found: ',
             search: 'Search',
             clearSelection: 'Clear selection',
@@ -49,6 +50,7 @@ define([
             couldNotStart: 'Başlatılamadı',
             timedOut: 'İzleme süresi doldu',
             lastRun: 'Son çalışma: ',
+            refresh: 'Task durumlarını QMC\'den yenile',
             invalidColumn: 'Task ID kolonu bulunamadı: ',
             search: 'Ara',
             clearSelection: 'Seçimi temizle',
@@ -78,7 +80,43 @@ define([
 
     // State that survives repaints
     var taskState = {};   // taskId -> { stage, text }
-    var sortState = {};   // objectId -> { column, ascending }
+    var sortState = {};   // objectId -> { column, ascending, title }
+
+    // Header sort is remembered per user in this browser (survives page refresh and reloads).
+    // Stored by column title, so adding or moving columns does not sort the wrong column.
+    var SORT_KEY = 'trt-sort-';
+
+    function loadSort(objectId, columns) {
+        if (sortState[objectId]) {
+            return sortState[objectId];
+        }
+        try {
+            var saved = JSON.parse(window.localStorage.getItem(SORT_KEY + objectId) || 'null');
+            if (saved && saved.title !== undefined) {
+                for (var i = 0; i < columns.length; i++) {
+                    if (columns[i].title === saved.title) {
+                        sortState[objectId] = { column: columns[i].pos, ascending: !!saved.ascending, title: saved.title };
+                        return sortState[objectId];
+                    }
+                }
+            }
+        } catch (e) {
+            // storage not available: sort only for this session
+        }
+        return null;
+    }
+
+    function saveSort(objectId, state) {
+        try {
+            if (state) {
+                window.localStorage.setItem(SORT_KEY + objectId, JSON.stringify({ title: state.title, ascending: state.ascending }));
+            } else {
+                window.localStorage.removeItem(SORT_KEY + objectId);
+            }
+        } catch (e) {
+            // storage not available: sort only for this session
+        }
+    }
     var searchState = {}; // objectId -> { dim, text } (open search box)
     var listModels = {};  // objectId -> { field, model, values }
     var themeCache = {};  // appId -> styles read from the app theme
@@ -205,7 +243,7 @@ define([
         return p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
     }
 
-    function liveTick() {
+    function liveTick(force) {
         var $wraps = $('.trt-wrap[data-live="1"]');
         if (!$wraps.length) {
             clearInterval(liveTimer);
@@ -231,15 +269,22 @@ define([
         }
         var key = list.join(',');
         // Poll at once when new tasks appear (new selection), otherwise on the interval
-        if (key === liveLastIds && Date.now() - liveLastPoll < Math.max(interval, LIVE_MIN_SECONDS) * 1000) {
+        if (force !== true && key === liveLastIds && Date.now() - liveLastPoll < Math.max(interval, LIVE_MIN_SECONDS) * 1000) {
             return;
         }
         liveLastIds = key;
         liveLastPoll = Date.now();
         liveBusy = true;
+        $('.trt-refresh .trt-icon').addClass('trt-spin');
         var t = texts(lang);
+        var stopSpin = function () {
+            setTimeout(function () {
+                $('.trt-refresh .trt-icon').removeClass('trt-spin');
+            }, 400);
+        };
         qrs.getTaskStatuses(list).then(function (result) {
             liveBusy = false;
+            stopSpin();
             list.forEach(function (taskId) {
                 var r = result[taskId];
                 if (!r) {
@@ -268,6 +313,7 @@ define([
             });
         }, function () {
             liveBusy = false; // try again on the next interval
+            stopSpin();
         });
     }
 
@@ -852,7 +898,11 @@ define([
         });
 
         // Client-side sorting (header click)
-        var sort = sortState[objectId];
+        var sort = loadSort(objectId, columns);
+        if (sort && sort.title !== undefined && (!columns[sort.column] || columns[sort.column].title !== sort.title)) {
+            delete sortState[objectId]; // column was removed or renamed
+            sort = loadSort(objectId, columns);
+        }
         var sorted = rows;
         if (sort && sort.column < columns.length) {
             sorted = rows.slice().sort(function (a, b) {
@@ -877,7 +927,10 @@ define([
 
         var $table = $('<table class="trt-table"></table>');
         var $headerRow = $('<tr></tr>');
-        var $buttonTh = $('<th class="trt-btn-col"></th>').text(p.buttonHeader || '');
+        var $buttonTh = $('<th class="trt-btn-col"></th>').append($('<span class="trt-btn-head"></span>').text(p.buttonHeader || ''));
+        if (hasButton && p.liveStatus !== false && p.refreshButton !== false && !ctx.editMode) {
+            $buttonTh.append($('<button type="button" class="trt-refresh"><span class="trt-icon lui-icon lui-icon--reload"></span></button>').attr('title', t.refresh));
+        }
 
         if (hasButton && buttonLeft) {
             $headerRow.append($buttonTh);
@@ -1025,13 +1078,15 @@ define([
             }
             var column = parseInt($(this).attr('data-pos'), 10);
             var current = sortState[objectId];
+            var title = columns[column] ? columns[column].title : undefined;
             if (!current || current.column !== column) {
-                sortState[objectId] = { column: column, ascending: true };
+                sortState[objectId] = { column: column, ascending: true, title: title };
             } else if (current.ascending) {
-                sortState[objectId] = { column: column, ascending: false };
+                sortState[objectId] = { column: column, ascending: false, title: title };
             } else {
                 delete sortState[objectId];
             }
+            saveSort(objectId, sortState[objectId]);
             render($element, layout, rows, ctx, theme);
         });
 
@@ -1040,6 +1095,12 @@ define([
             var dim = parseInt($(this).attr('data-dim'), 10);
             var elem = parseInt($(this).attr('data-elem'), 10);
             backendApi.selectValues(dim, [elem], true);
+        });
+
+        // Refresh button in the header: read the task statuses from QMC now
+        $wrap.on('click', '.trt-refresh', function (e) {
+            e.stopPropagation();
+            liveTick(true);
         });
 
         // Button click: confirm, then start
@@ -1216,6 +1277,7 @@ define([
                 monitor: true,
                 liveStatus: true,
                 liveInterval: 15,
+                refreshButton: true,
                 selectOnClick: true,
                 language: 'en',
                 headerStyle: 'theme',
