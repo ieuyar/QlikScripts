@@ -170,31 +170,44 @@ define([
         if (error && error.status === 404) {
             return t.notFound;
         }
-        return t.couldNotStart;
+        // Show the HTTP status so the cause can be found (0 = no answer, e.g. a proxy in between)
+        return t.couldNotStart + (error && error.status !== undefined ? ' (' + error.status + ')' : '');
     }
 
     // ---------- Start and monitor ----------
 
-    function monitor(taskId, executionId, t) {
-        var startedAt = Date.now();
+    // Follows the run through the task's own status (/qrs/reloadtask), so users only
+    // need read access to the task, not to execution results.
+    // A finished status counts only after the run was seen running, or when it ended
+    // after the start request (1 minute margin for clock differences).
+    function monitor(taskId, requestedAt, t) {
+        var sawRunning = false;
         var timer = setInterval(function () {
-            if (Date.now() - startedAt > MONITOR_TIMEOUT) {
+            if (Date.now() - requestedAt > MONITOR_TIMEOUT) {
                 clearInterval(timer);
                 setState(taskId, 'failed', t.timedOut);
                 return;
             }
-            qrs.getStatus(executionId).then(function (status) {
-                if (status === null || isNaN(status)) {
+            qrs.getTaskStatuses([taskId]).then(function (result) {
+                var r = result[String(taskId).toLowerCase()];
+                if (!r || isNaN(r.status)) {
                     return; // no result yet
                 }
-                if (FINISHED_OK.indexOf(status) > -1) {
-                    clearInterval(timer);
-                    setState(taskId, 'done', t.done + ' ' + clock());
-                } else if (FINISHED_FAILED.indexOf(status) > -1) {
-                    clearInterval(timer);
-                    setState(taskId, 'failed', t.status[status] + ' ' + clock());
+                if (RUNNING.indexOf(r.status) > -1) {
+                    sawRunning = true;
+                    setState(taskId, 'running', t.status[r.status] || t.status[2], true);
+                    return;
+                }
+                var stop = Date.parse(r.stop);
+                var endedAfterStart = !isNaN(stop) && stop >= requestedAt - 60000;
+                if (!sawRunning && !endedAfterStart) {
+                    return; // still showing the previous run
+                }
+                clearInterval(timer);
+                if (FINISHED_OK.indexOf(r.status) > -1) {
+                    setState(taskId, 'done', t.done + ' ' + (hhmm(r.stop) || clock()));
                 } else {
-                    setState(taskId, 'running', t.status[status] || t.status[2], true);
+                    setState(taskId, 'failed', (t.status[r.status] || t.status[8]) + ' ' + (hhmm(r.stop) || clock()));
                 }
             }, function () {
                 // temporary error: try again on the next poll
@@ -203,15 +216,19 @@ define([
     }
 
     function startTask(taskId, watch, t) {
+        var requestedAt = Date.now();
         setState(taskId, 'running', t.starting, true);
-        qrs.startTask(taskId).then(function (executionId) {
-            if (!watch || !executionId) {
+        qrs.startTask(taskId).then(function () {
+            if (!watch) {
                 setState(taskId, 'done', t.started + ' ' + clock());
                 return;
             }
             setState(taskId, 'running', t.status[3], true);
-            monitor(taskId, executionId, t);
+            monitor(taskId, requestedAt, t);
         }, function (error) {
+            if (window.console) {
+                window.console.warn('[TaskReloadTable] task start failed', taskId, error);
+            }
             setState(taskId, 'failed', errorText(error, t));
         });
     }

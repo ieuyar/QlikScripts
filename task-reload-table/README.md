@@ -57,7 +57,7 @@ also works in published apps without "Access denied" messages.
 | Button label | language default | |
 | Button column position | right | right / left |
 | Ask for confirmation | on | Click twice to start |
-| Monitor task status | on | Polls the task every 2 seconds |
+| Monitor task status | on | Polls the task status every 2 seconds (needs only read access to the task) |
 | Show runs started in QMC or by a schedule | on | Reads the last execution of every task on screen from QRS (one request, every 15 seconds by default, min. 10, paused while the browser tab is hidden). While a task runs, its button is disabled and shows the status and start time; afterwards it shows the result and end time. The tooltip shows the last run. Tasks the user cannot read are left as they are |
 | QMC status refresh | 15 s | |
 | Refresh button | on | Icon in the button column header that reads the task statuses from QMC immediately |
