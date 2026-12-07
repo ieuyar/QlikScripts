@@ -37,10 +37,20 @@ Getting task IDs into your data model: load `/qrs/task/full` through the
 `monitor_apps_REST_app` connection that ships with the monitoring apps. Each task
 has an `id` and a child `app` object with the app ID.
 
+### Single button mode
+
+To reload one fixed task with a single button (for example the app's own reload
+task), set **Reload button → Mode** to *Single button* and enter the task ID under
+**Task ID (single button mode)**. No dimensions are needed. The button fills the
+object and has the same confirmation, status monitoring and QMC status as the
+table buttons. The extension never writes to the object in analysis mode, so it
+also works in published apps without "Access denied" messages.
+
 ### Options
 
 | Option | Default | |
 |---|---|---|
+| Mode | table | Table with a button per row, or a single button for one fixed task |
 | Task ID column | empty (no buttons) | Field name or column label holding the task ID; a number (1 = first column) also works |
 | Hide the task ID column | on | |
 | Button column header | empty | |

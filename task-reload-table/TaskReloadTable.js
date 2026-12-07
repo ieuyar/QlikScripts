@@ -873,6 +873,56 @@ define([
         return found;
     }
 
+    // Button click: confirm, then start (table rows and single button)
+    function attachButtonClick($wrap, p, t) {
+        $wrap.on('click', '.trt-btn', function (e) {
+            e.stopPropagation();
+            var taskId = $(this).attr('data-task');
+            if (!taskId) {
+                return;
+            }
+            var state = taskState[taskId];
+            if (state && state.stage === 'running') {
+                return;
+            }
+            if (p.confirm !== false && !(state && state.stage === 'confirm')) {
+                setState(taskId, 'confirm', t.confirm);
+                setTimeout(function () {
+                    if (taskState[taskId] && taskState[taskId].stage === 'confirm') {
+                        setState(taskId, null);
+                    }
+                }, CONFIRM_TIMEOUT);
+                return;
+            }
+            startTask(taskId, p.monitor !== false, t);
+        });
+    }
+
+    // Single button mode: one button for a fixed task (no table, no data needed)
+    function renderSingle($element, layout, ctx, theme) {
+        var p = layout.props || {};
+        var t = texts(p.language);
+        var objectId = layout.qInfo.qId;
+        var scopeClass = 'trt-o-' + String(objectId).replace(/[^a-zA-Z0-9_-]/g, '');
+        var $wrap = $('<div class="trt-wrap trt-single"></div>').addClass(scopeClass).toggleClass('trt-edit', ctx.editMode);
+        $wrap.append($('<style></style>').text(buildCss('.' + scopeClass, p, theme || {})));
+        var taskId = String(p.singleTaskId == null ? '' : p.singleTaskId).trim();
+        $wrap.append(createButton(taskId, p, t));
+        if (p.liveStatus !== false && !ctx.editMode && GUID.test(taskId)) {
+            $wrap.attr({
+                'data-live': '1',
+                'data-interval': Math.max(parseInt(p.liveInterval, 10) || 15, LIVE_MIN_SECONDS),
+                'data-lang': p.language || 'en'
+            });
+        }
+        $element.css('position', 'relative').empty().append($wrap);
+        applyObjectStyle($element, p);
+        if ($wrap.attr('data-live') === '1') {
+            watchLive();
+        }
+        attachButtonClick($wrap, p, t);
+    }
+
     function render($element, layout, rows, ctx, theme) {
         var hc = layout.qHyperCube;
         var p = layout.props || {};
@@ -1103,28 +1153,7 @@ define([
             liveTick(true);
         });
 
-        // Button click: confirm, then start
-        $wrap.on('click', '.trt-btn', function (e) {
-            e.stopPropagation();
-            var taskId = $(this).attr('data-task');
-            if (!taskId) {
-                return;
-            }
-            var state = taskState[taskId];
-            if (state && state.stage === 'running') {
-                return;
-            }
-            if (p.confirm !== false && !(state && state.stage === 'confirm')) {
-                setState(taskId, 'confirm', t.confirm);
-                setTimeout(function () {
-                    if (taskState[taskId] && taskState[taskId].stage === 'confirm') {
-                        setState(taskId, null);
-                    }
-                }, CONFIRM_TIMEOUT);
-                return;
-            }
-            startTask(taskId, p.monitor !== false, t);
-        });
+        attachButtonClick($wrap, p, t);
 
         // Keep an open search box open after a repaint (e.g. after a selection)
         if (searchState[objectId]) {
@@ -1268,6 +1297,8 @@ define([
                 qSuppressMissing: false
             },
             props: {
+                mode: 'table',
+                singleTaskId: '',
                 taskColumn: '',
                 hideTaskColumn: true,
                 buttonHeader: '',
@@ -1310,6 +1341,12 @@ define([
             };
             if (ctx.editMode) {
                 repairProperties(ctx.backendApi, layout.qInfo.qId);
+            }
+            if (layout.props && layout.props.mode === 'button') {
+                var single = loadTheme(ctx.app).then(function (theme) {
+                    renderSingle($element, layout, ctx, theme);
+                });
+                return qlik.Promise.resolve(single);
             }
             var work = Promise.all([
                 loadTheme(ctx.app),

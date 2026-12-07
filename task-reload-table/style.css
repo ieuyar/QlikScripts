@@ -303,3 +303,18 @@
 .trt-wrap.trt-edit .trt-resize {
 	pointer-events: auto;
 }
+
+/* Single button mode: the button fills the object */
+.trt-wrap.trt-single {
+	display: flex;
+	align-items: stretch;
+	height: 100%;
+	padding: 2px;
+	box-sizing: border-box;
+}
+
+.trt-single .trt-btn {
+	width: 100%;
+	min-height: 32px;
+	justify-content: center;
+}

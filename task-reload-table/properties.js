@@ -276,7 +276,7 @@ define([], function () {
         items: {
             dimensions: {
                 uses: "dimensions",
-                min: 1,
+                min: 0,
                 max: 15,
                 items: columnColours
             },
@@ -293,6 +293,27 @@ define([], function () {
                 type: "items",
                 label: "Reload button",
                 items: {
+                    mode: {
+                        type: "string",
+                        component: "dropdown",
+                        ref: "props.mode",
+                        label: "Mode",
+                        options: [
+                            { value: "table", label: "Table with a button per row" },
+                            { value: "button", label: "Single button (one fixed task)" }
+                        ],
+                        defaultValue: "table"
+                    },
+                    singleTaskId: {
+                        type: "string",
+                        ref: "props.singleTaskId",
+                        label: "Task ID (single button mode)",
+                        expression: "optional",
+                        defaultValue: "",
+                        show: function (data) {
+                            return data.props && data.props.mode === 'button';
+                        }
+                    },
                     taskColumn: {
                         type: "string",
                         ref: "props.taskColumn",
@@ -402,7 +423,7 @@ define([], function () {
                 type: "items",
                 items: {
                     name: {
-                        label: "Task Reload Table v1.8.1",
+                        label: "Task Reload Table v1.9.0",
                         component: "text"
                     },
                     copyright: {
