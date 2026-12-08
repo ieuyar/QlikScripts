@@ -41,12 +41,37 @@ define(["jquery"], function ($) {
         });
     }
 
+    // Task Start Service: a small service on the Qlik server that checks the user's
+    // session and rights and starts the task as a service account. The browser sends
+    // its Qlik session cookie with the request (same host name, other port).
+    function startThroughService(serviceUrl, taskId) {
+        return new Promise(function (resolve, reject) {
+            $.ajax({
+                type: 'POST',
+                url: serviceUrl + '/task/' + encodeURIComponent(taskId) + '/start',
+                xhrFields: { withCredentials: true },
+                dataType: 'json'
+            }).done(function () {
+                resolve(true);
+            }).fail(function (xhr) {
+                var status = xhr.status;
+                if (status === 401) {
+                    status = 403; // no valid session: shown as "no access"
+                }
+                reject({ status: status, message: xhr.responseText });
+            });
+        });
+    }
+
     return {
 
         // Starts the task (asynchronous start: needs only rights on the task itself).
         // The synchronous variant also has to read the new execution session, which
         // normal users may not be allowed to, and then answers 400 although the task starts.
-        startTask: function (taskId) {
+        startTask: function (taskId, options) {
+            if (options && options.serviceUrl) {
+                return startThroughService(options.serviceUrl, taskId);
+            }
             return qrs('POST', '/task/' + taskId + '/start').then(function () {
                 return true;
             });

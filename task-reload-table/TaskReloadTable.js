@@ -176,6 +176,22 @@ define([
 
     // ---------- Start and monitor ----------
 
+    // How tasks are started: directly through QRS with the user's own rights, or
+    // through the Task Start Service, which starts them on the user's behalf.
+    // {host} in the service URL is the host name of the page (one setting works
+    // for every address the site is opened with).
+    function startOptions(p) {
+        p = p || {};
+        if (p.startVia !== 'service') {
+            return null;
+        }
+        var url = String(p.serviceUrl || 'https://{host}:9445').trim()
+            .replace('{host}', window.location.hostname)
+            .replace(/\/+$/, '');
+        return { serviceUrl: url };
+    }
+
+
     // Follows the run through the task's own status (/qrs/reloadtask), so users only
     // need read access to the task, not to execution results.
     // A finished status counts only after the run was seen running, or when it ended
@@ -215,10 +231,10 @@ define([
         }, POLL_INTERVAL);
     }
 
-    function startTask(taskId, watch, t) {
+    function startTask(taskId, watch, t, p) {
         var requestedAt = Date.now();
         setState(taskId, 'running', t.starting, true);
-        qrs.startTask(taskId).then(function () {
+        qrs.startTask(taskId, startOptions(p)).then(function () {
             if (!watch) {
                 setState(taskId, 'done', t.started + ' ' + clock());
                 return;
@@ -911,7 +927,7 @@ define([
                 }, CONFIRM_TIMEOUT);
                 return;
             }
-            startTask(taskId, p.monitor !== false, t);
+            startTask(taskId, p.monitor !== false, t, p);
         });
     }
 
@@ -1323,6 +1339,8 @@ define([
                 buttonPosition: 'right',
                 confirm: true,
                 monitor: true,
+                startVia: 'browser',
+                serviceUrl: 'https://{host}:9445',
                 liveStatus: true,
                 liveInterval: 15,
                 refreshButton: true,

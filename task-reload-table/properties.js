@@ -357,6 +357,26 @@ define([], function () {
                         label: "Ask for confirmation (click twice to start)",
                         defaultValue: true
                     },
+                    startVia: {
+                        type: "string",
+                        component: "dropdown",
+                        ref: "props.startVia",
+                        label: "Start tasks",
+                        options: [
+                            { value: "browser", label: "Directly (user needs rights to start tasks)" },
+                            { value: "service", label: "Through the Task Start Service" }
+                        ],
+                        defaultValue: "browser"
+                    },
+                    serviceUrl: {
+                        type: "string",
+                        ref: "props.serviceUrl",
+                        label: "Task Start Service URL ({host} = this site's host name)",
+                        defaultValue: "https://{host}:9445",
+                        show: function (data) {
+                            return data.props && data.props.startVia === 'service';
+                        }
+                    },
                     monitor: {
                         type: "boolean",
                         ref: "props.monitor",
@@ -423,7 +443,7 @@ define([], function () {
                 type: "items",
                 items: {
                     name: {
-                        label: "Task Reload Table v1.9.2",
+                        label: "Task Reload Table v1.10.0",
                         component: "text"
                     },
                     copyright: {
