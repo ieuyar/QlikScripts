@@ -117,14 +117,75 @@ the values in the table.
 selections, sorting, search or reloads), so clicking it selects the object, as
 with native objects.
 
-## Security rules
+## Security rules (required)
 
-The button calls the QRS API with the logged-in user's session, so the user must
-be allowed to start the task. You typically need a rule that gives the users **Read** and **Update** on the reload tasks they may start
-(resource filter `ReloadTask_*`), and **Read** on `ExecutionResult_*` /
-`ExecutionSession_*` to monitor them. Test with a non-admin user before rolling out. Users with
-only an Analyzer license cannot start tasks. A **No access** label on the button
-means the rule is missing for that user or task.
+The buttons start tasks through the QRS API **with the logged-in user's own rights**.
+Admins (RootAdmin) can do this out of the box, so the extension seems to work while
+you test it yourself. **Normal users get "No access" or "Could not start (400/403)"
+until they have the rights below.** Set these up before you roll the app out.
+
+Starting a reload task through QRS needs more than rights on the task itself:
+
+| Resource | Action | Why |
+|---|---|---|
+| The reload task (`ReloadTask_*`) | Read, Update | Read to see its status, Update to start it |
+| The app the task reloads (`App_*`) | Update | A reload changes the app |
+| The app's data connections (`DataConnection_*`) | Read | The reload uses them |
+
+Rights on the task alone are not enough: without Update on the app and Read on the
+data connections, QRS refuses the start (we saw 400 and 403) and does not log why.
+
+### Recommended setup
+
+Give the right to reload to selected users with a custom property, so it is
+granted on purpose and can be checked in one place.
+
+1. **Custom property:** QMC → Custom properties → Create new. Name
+   `TaskReloadAccess`, resource type **Users**, value `Yes`. Set it on every user
+   who may use the buttons.
+2. **Three security rules** (QMC → Security rules → Create new, Advanced, context
+   **Both in hub and QMC**):
+
+| Name | Resource filter | Actions | Conditions |
+|---|---|---|---|
+| `TaskReload_Task` | `ReloadTask_*` | Read, Update | `user.@TaskReloadAccess="Yes" and resource.app.HasPrivilege("read")` |
+| `TaskReload_App` | `App_*` | Update | `user.@TaskReloadAccess="Yes" and resource.stream.HasPrivilege("read")` |
+| `TaskReload_DataConnection` | `DataConnection_*` | Read | `user.@TaskReloadAccess="Yes"` |
+
+Adjust the conditions to your own access model:
+
+- **`TaskReload_Task`** lets users start the tasks of apps they can open.
+  `HasPrivilege("read")` reuses your existing app rules, so it stays in step with them.
+- **`TaskReload_App`**: if your app rules go further than stream access, for example
+  custom properties on apps, use the same condition here. Then users can update
+  only the apps they can open.
+- **Upstream task chains:** if buttons start chain roots whose apps users cannot open
+  (for example QVD generator apps in their own stream), add those apps to the first
+  two rules, e.g. `or resource.app.stream.name="QVD Generators"` in `TaskReload_Task`
+  and `or resource.stream.name="QVD Generators"` in `TaskReload_App`.
+- If a start is still refused, widen one step at a time: first add **Create** to the
+  three rules, then `App.Object_*` with Read to the resource filter of
+  `TaskReload_App`.
+
+**Licenses:** test with the license type your users have. Users with an Analyzer
+license may be refused task starts regardless of rules. Professional users work
+with the rules above.
+
+**Test before rollout:** use QMC → Audit to check that a test user has Read and
+Update on a task and Update on its app. Then log in as that user and press a button.
+What the button says:
+
+| Button shows | Meaning |
+|---|---|
+| Running → Finished | Works |
+| No access | 403: a right is missing (task, app or data connection) |
+| Task not found | 404: the user cannot read the task at all |
+| Could not start (400) | QRS refused the start. Usually the same missing rights as above |
+| Could not start (0) | The request did not reach QRS (network, proxy) |
+
+If you do not want to give users these rights at all, use the
+[Task Start Service](service/README.md): it starts tasks on the users' behalf, and
+users then only need Read on the tasks.
 
 ## Limits
 
