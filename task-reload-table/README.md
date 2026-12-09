@@ -37,14 +37,6 @@ Getting task IDs into your data model: load `/qrs/task/full` through the
 `monitor_apps_REST_app` connection that ships with the monitoring apps. Each task
 has an `id` and a child `app` object with the app ID.
 
-### Starting tasks through the Task Start Service
-
-By default the browser starts tasks through the QRS API with the user's own rights,
-which needs Update on the task and is refused for some users (for example Analyzer
-users). For those cases the [Task Start Service](service/README.md) runs on the Qlik
-server, checks the user's session and read access, and starts the task as a service
-account. Set **Reload button → Start tasks** to *Through the Task Start Service*.
-
 ### Single button mode
 
 To reload one fixed task with a single button (for example the app's own reload
@@ -58,7 +50,6 @@ also works in published apps without "Access denied" messages.
 
 | Option | Default | |
 |---|---|---|
-| Start tasks | Directly | Directly through QRS, or through the Task Start Service (URL default `https://{host}:9445`) |
 | Mode | table | Table with a button per row, or a single button for one fixed task |
 | Task ID column | empty (no buttons) | Field name or column label holding the task ID; a number (1 = first column) also works |
 | Hide the task ID column | on | |
@@ -182,10 +173,6 @@ What the button says:
 | Task not found | 404: the user cannot read the task at all |
 | Could not start (400) | QRS refused the start. Usually the same missing rights as above |
 | Could not start (0) | The request did not reach QRS (network, proxy) |
-
-If you do not want to give users these rights at all, use the
-[Task Start Service](service/README.md): it starts tasks on the users' behalf, and
-users then only need Read on the tasks.
 
 ## Limits
 
