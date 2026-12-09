@@ -43,10 +43,12 @@ define(["jquery"], function ($) {
 
     return {
 
-        // Starts the task and returns its execution session id
+        // Starts the task (asynchronous start: needs only rights on the task itself).
+        // The synchronous variant also has to read the new execution session, which
+        // normal users may not be allowed to, and then answers 400 although the task starts.
         startTask: function (taskId) {
-            return qrs('POST', '/task/' + taskId + '/start/synchronous').then(function (data) {
-                return data && data.value ? data.value : null;
+            return qrs('POST', '/task/' + taskId + '/start').then(function () {
+                return true;
             });
         },
 

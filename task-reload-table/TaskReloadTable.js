@@ -170,31 +170,44 @@ define([
         if (error && error.status === 404) {
             return t.notFound;
         }
-        return t.couldNotStart;
+        // Show the HTTP status so the cause can be found (0 = no answer, e.g. a proxy in between)
+        return t.couldNotStart + (error && error.status !== undefined ? ' (' + error.status + ')' : '');
     }
 
     // ---------- Start and monitor ----------
 
-    function monitor(taskId, executionId, t) {
-        var startedAt = Date.now();
+    // Follows the run through the task's own status (/qrs/reloadtask), so users only
+    // need read access to the task, not to execution results.
+    // A finished status counts only after the run was seen running, or when it ended
+    // after the start request (1 minute margin for clock differences).
+    function monitor(taskId, requestedAt, t) {
+        var sawRunning = false;
         var timer = setInterval(function () {
-            if (Date.now() - startedAt > MONITOR_TIMEOUT) {
+            if (Date.now() - requestedAt > MONITOR_TIMEOUT) {
                 clearInterval(timer);
                 setState(taskId, 'failed', t.timedOut);
                 return;
             }
-            qrs.getStatus(executionId).then(function (status) {
-                if (status === null || isNaN(status)) {
+            qrs.getTaskStatuses([taskId]).then(function (result) {
+                var r = result[String(taskId).toLowerCase()];
+                if (!r || isNaN(r.status)) {
                     return; // no result yet
                 }
-                if (FINISHED_OK.indexOf(status) > -1) {
-                    clearInterval(timer);
-                    setState(taskId, 'done', t.done + ' ' + clock());
-                } else if (FINISHED_FAILED.indexOf(status) > -1) {
-                    clearInterval(timer);
-                    setState(taskId, 'failed', t.status[status] + ' ' + clock());
+                if (RUNNING.indexOf(r.status) > -1) {
+                    sawRunning = true;
+                    setState(taskId, 'running', t.status[r.status] || t.status[2], true);
+                    return;
+                }
+                var stop = Date.parse(r.stop);
+                var endedAfterStart = !isNaN(stop) && stop >= requestedAt - 60000;
+                if (!sawRunning && !endedAfterStart) {
+                    return; // still showing the previous run
+                }
+                clearInterval(timer);
+                if (FINISHED_OK.indexOf(r.status) > -1) {
+                    setState(taskId, 'done', t.done + ' ' + (hhmm(r.stop) || clock()));
                 } else {
-                    setState(taskId, 'running', t.status[status] || t.status[2], true);
+                    setState(taskId, 'failed', (t.status[r.status] || t.status[8]) + ' ' + (hhmm(r.stop) || clock()));
                 }
             }, function () {
                 // temporary error: try again on the next poll
@@ -203,15 +216,19 @@ define([
     }
 
     function startTask(taskId, watch, t) {
+        var requestedAt = Date.now();
         setState(taskId, 'running', t.starting, true);
-        qrs.startTask(taskId).then(function (executionId) {
-            if (!watch || !executionId) {
+        qrs.startTask(taskId).then(function () {
+            if (!watch) {
                 setState(taskId, 'done', t.started + ' ' + clock());
                 return;
             }
             setState(taskId, 'running', t.status[3], true);
-            monitor(taskId, executionId, t);
+            monitor(taskId, requestedAt, t);
         }, function (error) {
+            if (window.console) {
+                window.console.warn('[TaskReloadTable] task start failed', taskId, error);
+            }
             setState(taskId, 'failed', errorText(error, t));
         });
     }
@@ -873,6 +890,56 @@ define([
         return found;
     }
 
+    // Button click: confirm, then start (table rows and single button)
+    function attachButtonClick($wrap, p, t) {
+        $wrap.on('click', '.trt-btn', function (e) {
+            e.stopPropagation();
+            var taskId = $(this).attr('data-task');
+            if (!taskId) {
+                return;
+            }
+            var state = taskState[taskId];
+            if (state && state.stage === 'running') {
+                return;
+            }
+            if (p.confirm !== false && !(state && state.stage === 'confirm')) {
+                setState(taskId, 'confirm', t.confirm);
+                setTimeout(function () {
+                    if (taskState[taskId] && taskState[taskId].stage === 'confirm') {
+                        setState(taskId, null);
+                    }
+                }, CONFIRM_TIMEOUT);
+                return;
+            }
+            startTask(taskId, p.monitor !== false, t);
+        });
+    }
+
+    // Single button mode: one button for a fixed task (no table, no data needed)
+    function renderSingle($element, layout, ctx, theme) {
+        var p = layout.props || {};
+        var t = texts(p.language);
+        var objectId = layout.qInfo.qId;
+        var scopeClass = 'trt-o-' + String(objectId).replace(/[^a-zA-Z0-9_-]/g, '');
+        var $wrap = $('<div class="trt-wrap trt-single"></div>').addClass(scopeClass).toggleClass('trt-edit', ctx.editMode);
+        $wrap.append($('<style></style>').text(buildCss('.' + scopeClass, p, theme || {})));
+        var taskId = String(p.singleTaskId == null ? '' : p.singleTaskId).trim();
+        $wrap.append(createButton(taskId, p, t));
+        if (p.liveStatus !== false && !ctx.editMode && GUID.test(taskId)) {
+            $wrap.attr({
+                'data-live': '1',
+                'data-interval': Math.max(parseInt(p.liveInterval, 10) || 15, LIVE_MIN_SECONDS),
+                'data-lang': p.language || 'en'
+            });
+        }
+        $element.css('position', 'relative').empty().append($wrap);
+        applyObjectStyle($element, p);
+        if ($wrap.attr('data-live') === '1') {
+            watchLive();
+        }
+        attachButtonClick($wrap, p, t);
+    }
+
     function render($element, layout, rows, ctx, theme) {
         var hc = layout.qHyperCube;
         var p = layout.props || {};
@@ -1103,28 +1170,7 @@ define([
             liveTick(true);
         });
 
-        // Button click: confirm, then start
-        $wrap.on('click', '.trt-btn', function (e) {
-            e.stopPropagation();
-            var taskId = $(this).attr('data-task');
-            if (!taskId) {
-                return;
-            }
-            var state = taskState[taskId];
-            if (state && state.stage === 'running') {
-                return;
-            }
-            if (p.confirm !== false && !(state && state.stage === 'confirm')) {
-                setState(taskId, 'confirm', t.confirm);
-                setTimeout(function () {
-                    if (taskState[taskId] && taskState[taskId].stage === 'confirm') {
-                        setState(taskId, null);
-                    }
-                }, CONFIRM_TIMEOUT);
-                return;
-            }
-            startTask(taskId, p.monitor !== false, t);
-        });
+        attachButtonClick($wrap, p, t);
 
         // Keep an open search box open after a repaint (e.g. after a selection)
         if (searchState[objectId]) {
@@ -1268,6 +1314,8 @@ define([
                 qSuppressMissing: false
             },
             props: {
+                mode: 'table',
+                singleTaskId: '',
                 taskColumn: '',
                 hideTaskColumn: true,
                 buttonHeader: '',
@@ -1310,6 +1358,12 @@ define([
             };
             if (ctx.editMode) {
                 repairProperties(ctx.backendApi, layout.qInfo.qId);
+            }
+            if (layout.props && layout.props.mode === 'button') {
+                var single = loadTheme(ctx.app).then(function (theme) {
+                    renderSingle($element, layout, ctx, theme);
+                });
+                return qlik.Promise.resolve(single);
             }
             var work = Promise.all([
                 loadTheme(ctx.app),
