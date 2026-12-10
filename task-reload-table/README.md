@@ -117,14 +117,15 @@ until they have the rights below.** Set these up before you roll the app out.
 
 Starting a reload task through QRS needs more than rights on the task itself:
 
-| Resource | Action | Why |
+| Resource | Actions | Why |
 |---|---|---|
 | The reload task (`ReloadTask_*`) | Read, Update | Read to see its status, Update to start it |
-| The app the task reloads (`App_*`) | Update | A reload changes the app |
-| The app's data connections (`DataConnection_*`) | Read | The reload uses them |
+| The app the task reloads (`App_*`) | Read, Update | A reload changes the app |
+| The data connections (`DataConnection_*`) | Read, Update | The reload uses them |
 
-Rights on the task alone are not enough: without Update on the app and Read on the
-data connections, QRS refuses the start (we saw 400 and 403) and does not log why.
+Rights on the task alone are not enough. Without Update on the app and rights on
+the data connections, QRS refuses the start (we saw 400 and 403) and does not log
+why. Create is not needed.
 
 ### Recommended setup
 
@@ -140,23 +141,35 @@ granted on purpose and can be checked in one place.
 | Name | Resource filter | Actions | Conditions |
 |---|---|---|---|
 | `TaskReload_Task` | `ReloadTask_*` | Read, Update | `user.@TaskReloadAccess="Yes" and resource.app.HasPrivilege("read")` |
-| `TaskReload_App` | `App_*` | Update | `user.@TaskReloadAccess="Yes" and resource.stream.HasPrivilege("read")` |
-| `TaskReload_DataConnection` | `DataConnection_*` | Read | `user.@TaskReloadAccess="Yes"` |
+| `TaskReload_App` | `App_*` | Read, Update | `user.@TaskReloadAccess="Yes" and resource.stream.HasPrivilege("read")` |
+| `TaskReload_DataConnection` | `DataConnection_*` | Read, Update | `user.@TaskReloadAccess="Yes"` |
+
+**Each condition must use properties of its own resource type.** A copied condition
+that does not fit the resource type never matches, and QMC does not warn you:
+
+- In `TaskReload_Task` the resource is a task: use `resource.app.…` for its app.
+- In `TaskReload_App` the resource is the app itself: use `resource.@<property>` and
+  `resource.stream.…`, not `resource.app.…`.
+- A data connection has no app or stream, so `TaskReload_DataConnection` checks
+  only the user.
+- Keep `App_*` and `App.Object_*` in separate rules if you ever need both, because
+  their conditions differ (`resource.…` vs. `resource.app.…`).
 
 Adjust the conditions to your own access model:
 
 - **`TaskReload_Task`** lets users start the tasks of apps they can open.
   `HasPrivilege("read")` reuses your existing app rules, so it stays in step with them.
 - **`TaskReload_App`**: if your app rules go further than stream access, for example
-  custom properties on apps, use the same condition here. Then users can update
-  only the apps they can open.
+  custom properties on apps, use the same condition here (e.g.
+  `resource.@AppAccess=user.@AppAccess and resource.stream.HasPrivilege("read")`).
+  Then users can update only the apps they can open.
 - **Upstream task chains:** if buttons start chain roots whose apps users cannot open
-  (for example QVD generator apps in their own stream), add those apps to the first
-  two rules, e.g. `or resource.app.stream.name="QVD Generators"` in `TaskReload_Task`
+  (for example QVD generator apps in their own stream), add them to the first two
+  rules, e.g. `or resource.app.stream.name="QVD Generators"` in `TaskReload_Task`
   and `or resource.stream.name="QVD Generators"` in `TaskReload_App`.
-- If a start is still refused, widen one step at a time: first add **Create** to the
-  three rules, then `App.Object_*` with Read to the resource filter of
-  `TaskReload_App`.
+- After changing a rule, use QMC → Audit for a test user before you assume it
+  works: the task needs Read and Update, its app Update, and the app's data
+  connections Read.
 
 **Licenses:** test with the license type your users have. Users with an Analyzer
 license may be refused task starts regardless of rules. Professional users work
